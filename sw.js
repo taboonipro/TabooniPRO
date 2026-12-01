@@ -1,24 +1,31 @@
-/* Service worker: بيخزّن ملفات التطبيق (مش البيانات). البيانات دايماً من السيرفر.
- * لما تحدّث ملفات التطبيق: غيّر رقم VERSION عشان التلفونات تاخذ النسخة الجديدة. */
-var VERSION = 'tabooni-v1.27';   // نفس رقم APP_VERSION
-var FILES = ['./', 'index.html', 'config.js', 'css/app.css', 'js/guard.js', 'js/qrcode.js', 'js/vendor/supabase.js', 'js/shared.js', 'js/backend.js', 'js/customer.js', 'js/admin.js', 'js/app.js',
-  'assets/logo.webp', 'assets/pizza.webp', 'assets/boat.webp', 'assets/icon-192.png', 'assets/favicon-32.png', 'manifest.webmanifest'];
-self.addEventListener('install', function(e){
-  e.waitUntil(caches.open(VERSION).then(function(c){ return c.addAll(FILES); }).then(function(){ return self.skipWaiting(); }));
+// Tabooni Pro service worker — غيّر رقم النسخة مع كل تحديث للموقع
+const CACHE = 'tabooni-v1.30';
+const CORE = ['./', 'index.html', 'config.js', 'data.js', 'manifest.webmanifest', 'assets/logo.png', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/favicon.png'];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
 });
-self.addEventListener('activate', function(e){
-  e.waitUntil(caches.keys().then(function(keys){ return Promise.all(keys.filter(function(k){ return k !== VERSION; }).map(function(k){ return caches.delete(k); })); })
-    .then(function(){ return self.clients.claim(); }));
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
-self.addEventListener('fetch', function(e){
-  var req = e.request, url = new URL(req.url);
-  if(req.method !== 'GET' || url.origin !== location.origin) return; // السيرفر والخطوط: مباشرة من الإنترنت
-  var keep = !url.search; // روابط فيها رموز (?t= ?c=) ما بتنحفظ على الجهاز
-  // الصفحة وملفات JS/CSS: من الإنترنت أول (عشان التحديثات توصل)، وإذا ما في إنترنت من الذاكرة
-  e.respondWith(fetch(req).then(function(res){
-    if(res && res.ok && keep){ var copy = res.clone(); caches.open(VERSION).then(function(c){ c.put(req, copy); }); }
-    return res;
-  }).catch(function(){
-    return caches.match(req, {ignoreSearch: url.pathname.endsWith('/') || url.pathname.endsWith('index.html')}).then(function(r){ return r || caches.match('./'); });
-  }));
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  // الصفحة نفسها: الشبكة أولًا (حتى يظهر كل تحديث فورًا)، والكاش عند انقطاع الإنترنت
+  if (req.mode === 'navigate') {
+    // الصفحة الرئيسية بس بتنحفظ للاستعمال بدون إنترنت؛ admin.html وغيرها دايمًا من الشبكة
+    const isHome = url.origin === location.origin && (url.pathname === '/' || url.pathname === '/index.html');
+    e.respondWith(fetch(req).then(r => { if (isHome && r.ok) { const c2 = r.clone(); caches.open(CACHE).then(c => c.put('index.html', c2)); } return r; })
+      .catch(() => isHome ? caches.match('index.html') : Response.error()));
+    return;
+  }
+  if (url.pathname.startsWith('/admin') || url.pathname.startsWith('/vip') || url.pathname.endsWith('/inline-edit.js') || url.pathname.endsWith('/config.js')) return; // دايمًا أحدث نسخة
+  // ملفات الموقع والخطوط والصور: من الكاش ثم تحديث بالخلفية
+  if (url.origin === location.origin || /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname) || url.hostname === 'cdn.shopify.com') {
+    e.respondWith(caches.match(req).then(hit => {
+      const net = fetch(req).then(r => { if (r && (r.ok || r.type === 'opaque')) caches.open(CACHE).then(c => c.put(req, r.clone())); return r; }).catch(() => hit);
+      return hit || net;
+    }));
+  }
 });
