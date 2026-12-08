@@ -1,5 +1,6 @@
 name: Supabase keep-alive
-# يمنع إيقاف مشروع Supabase المجاني بسبب عدم النشاط: طلب خفيف كل 3 أيام.
+# يمنع إيقاف مشروع Supabase المجاني بسبب عدم النشاط: استدعاء خفيف كل 3 أيام.
+# يتطلب تشغيل supabase/keepalive.sql مرة واحدة في SQL Editor.
 on:
   schedule:
     - cron: '17 4 */3 * *'
@@ -10,8 +11,9 @@ jobs:
     steps:
       - name: Ping Supabase
         run: |
-          curl -fsS --retry 3 --max-time 30 \
+          curl -fsS --retry 3 --max-time 30 -X POST \
             -H "apikey: sb_publishable_Y-LYMtzPjo1Odukwe70OYw_P1bEgS2Y" \
-            "https://yxpasybkxazkqccqiurb.supabase.co/rest/v1/classes?select=id&limit=1"
+            -H "Content-Type: application/json" -d '{}' \
+            "https://yxpasybkxazkqccqiurb.supabase.co/rest/v1/rpc/keepalive"
           echo
           echo "OK"
